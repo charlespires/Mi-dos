@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Miúdos Pro - Controle de Rendimento Real</title>
+    <!-- Bibliotecas para Gráficos e PDF via CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root {
+            --primary: #1a365d;
+            --secondary: #2b6cb0;
+            --bg: #f4f6f9;
+            --dark: #2d3748;
+            --success: #38a169;
+            --danger: #e53e3e;
+        }
+        body {
+            font-family: 'Arial', sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg);
+            color: var(--dark);
+        }
+        header {
+            background-color: var(--primary);
+            color: white;
+            padding: 15px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 1.2rem;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .container {
+            padding: 15px;
+            max-width: 650px;
+            margin: 0 auto;
+        }
+        .card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 15px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .card h3 {
+            margin-top: 0;
+            color: var(--secondary);
+            border-left: 4px solid var(--secondary);
+            padding-left: 8px;
+            font-size: 1.1rem;
+        }
+        label {
+            display: block;
+            margin: 10px 0 5px;
+            font-weight: bold;
+            font-size: 0.85rem;
+            color: #4a5568;
+        }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #cbd5e0;
+            border-radius: 5px;
+            box-sizing: border-box;
+            font-size: 1rem;
+            margin-bottom: 5px;
+        }
+        .row {
+            display: flex;
+            gap: 10px;
+        }
+        .col {
+            flex: 1;
+        }
+        button {
+            width: 100%;
+            background-color: var(--secondary);
+            color: white;
+            border: none;
+            padding: 12px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        .btn-pdf { background-color: #2c5282; margin-top: 5px; }
+        .btn-success { background-color: var(--success); }
+        .chart-container {
+            position: relative;
+            margin: auto;
+            height: 260px;
+            width: 100%;
+        }
+        #pdf-template { display: none; }
+    </style>
+</head>
+<body>
+
+<header>MIÚDOS PRO - MATRIZ DE RENDIMENTO REAL</header>
+
+<div class="container">
+    
+    <!-- 1. IDENTIFICAÇÃO -->
+    <div class="card">
+        <h3>Dados do Turno</h3>
+        <label>Data de Avaliação</label>
+        <input type="date" id="data-atual" value="2026-06-27">
+        <label>Supervisor Responsável</label>
+        <input type="text" id="supervisor" value="Charles Rodrigues">
+    </div>
+
+    <!-- 2. LANÇAMENTO BASEADO EM PESO REAL -->
+    <div class="card">
+        <h3>Lançamento por Balança (Chão de Fábrica)</h3>
+        <label>Subsetor Operacional</label>
+        <select id="select-setor" onchange="atualizarMetasEmTela()">
+            <option value="Desossa de Cabeça">Desossa de Cabeça</option>
+            <option value="Triparia">Triparia</option>
+            <option value="Bucharia">Bucharia</option>
+            <option value="Vísceras Vermelhas">Vísceras Vermelhas</option>
+            <option value="Pé, Orelha e Rabo">Pé, Orelha e Rabo</option>
+        </select>
+
+        <label>Nome do Colaborador Avaliado</label>
+        <input type="text" id="colaborador-input" placeholder="Ex: Nome do operador">
+        
+        <div class="row">
+            <div class="col">
+                <label>Tempo Gasto (mm:ss)</label>
+                <input type="text" id="tempo-input" placeholder="Ex: 05:12">
+            </div>
+            <div class="col">
+                <label>Meta do Setor (%)</label>
+                <input type="text" id="meta-display" disabled style="background:#e2e8f0; font-weight:bold;">
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col">
+                <label>Peso Bruto Entrada (Kg)</label>
+                <input type="number" step="0.01" id="peso-bruto" placeholder="Entrada da desossa/abate">
+            </div>
+            <div class="col">
+                <label>Peso Líquido Obtido (Kg)</label>
+                <input type="number" step="0.01" id="peso-liquido" placeholder="Produto limpo final">
+            </div>
+        </div>
+
+        <button class="btn-success" onclick="salvarDados()">Calcular e Inserir na Linha</button>
+    </div>
+
+    <!-- 3. DASHBOARD -->
+    <div class="card">
+        <h3>Dashboard - Eficiência Real vs Meta Oficial</h3>
+        <div class="chart-container">
+            <canvas id="chartRendimento"></canvas>
+        </div>
+    </div>
+
+    <!-- 4. PDF -->
+    <button class="btn-pdf" onclick="gerarPDF()">Gerar Relatório de Rendimento em PDF</button>
+</div>
+
+<!-- ================= TEMPLATE DO RELATÓRIO DO SIF/GERÊNCIA ================= -->
+<div id="pdf-template" style="padding: 40px; font-family: Arial, sans-serif; color: #2d3748; background: #ffffff;">
+    <!-- Cabeçalho Industrial -->
+    <div style="border-bottom: 3px solid #1a365d; padding-bottom: 15px; margin-bottom: 20px;">
+        <h1 style="color: #1a365d; margin: 0; font-size: 22px; text-transform: uppercase; letter-spacing: 0.5px;">Relatório Técnico de Rendimento Real (Yield)</h1>
+        <div style="margin-top: 10px; font-size: 11px; display: flex; justify-content: space-between; color: #4a5568;">
+            <div>
+                <p style="margin: 3px 0;"><strong>Setor de Destino:</strong> Processamento de Miúdos e Subprodutos</p>
+                <p style="margin: 3px 0;"><strong>Supervisor Responsável:</strong> <span id="pdf-super" style="text-transform: uppercase;"></span></p>
+            </div>
+            <div style="text-align: right;">
+                <p style="margin: 3px 0;"><strong>Data da Coleta:</strong> <span id="pdf-data"></span></p>
+                <p style="margin: 3px 0;"><strong>Unidade de Medida padrão:</strong> Quilogramas (Kg)</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Resumo das Fórmulas Aplicadas -->
+    <div style="background-color: #f7fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 6px; margin-bottom: 25px; font-size: 11px;">
+        <strong style="color: #2b6cb0;">Metodologia de Cálculo de Desempenho Interno:</strong><br>
+        1. <strong>Rendimento Real (Yield %):</strong> (Peso Líquido Obtido ÷ Peso Bruto de Entrada) × 100<br>
+        2. <strong>Aproveitamento Operacional:</strong> (Rendimento Real Realizado ÷ Meta Técnica do Subsetor) × 100
+    </div>
+
+    <h3 style="color: #1a365d; font-size: 14px; margin-bottom: 10px; border-bottom: 1px solid #cbd5e0; padding-bottom: 5px;">Métricas Reais Consolidadas por Subsetor</h3>
+    
+    <table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 10px;">
+        <thead>
+            <tr style="background-color: #1a365d; color: white;">
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: left;">Subsetor</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: left;">Colaborador</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: center;">Tempo (mm:ss)</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: right;">Peso Bruto (In)</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: right;">Peso Líquido (Out)</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: right; background-color: #2b6cb0;">Rend. Real</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: right; color: #fff; background-color: #c53030;">Meta Fixa</th>
+                <th style="padding: 10px; border: 1px solid #cbd5e0; text-align: center;">Aproveitamento</th>
+            </tr>
+        </thead>
+        <tbody id="pdf-table-body">
+            <!-- Inserido dinamicamente via Javascript -->
+        </tbody>
+    </table>
+    
+    <!-- Bloco de Assinatura/Validação -->
+    <div style="margin-top: 80px; display: flex; justify-content: space-between; font-size: 11px;">
+        <div style="width: 45%; border-top: 1px solid #4a5568; text-align: center; padding-top: 5px;">
+            <span id="pdf-assinatura-supervisor"></span><br>Supervisão de Operações
+        </div>
+        <div style="width: 45%; border-top: 1px solid #4a5568; text-align: center; padding-top: 5px;">
+            Garantia da Qualidade / SIF
+        </div>
+    </div>
+</div>
+
+<script>
+    // METAS REAIS DA INDÚSTRIA FRIGORÍFICA
+    const metasOficiais = {
+        "Desossa de Cabeça": 60,     // Meta: Mínimo de 60% de aproveitamento de carne magra
+        "Triparia": 85,               // Meta: Mínimo de 85% de aproveitamento das fitas tratadas
+        "Bucharia": 80,               // Meta: Mínimo de 80% do peso após toalete completa
+        "Vísceras Vermelhas": 95,     // Meta: Máximo de 5% de perda ou refugo de processo
+        "Pé, Orelha e Rabo": 90       // Meta: Mínimo de 90% após remoção de cascos e impurezas
+    };
+
+    // DADOS TÉCNICOS INICIAIS DA COOPERATIVA/FRIGORÍFICO
+    let bancoDados = {
+        "Desossa de Cabeça": { colaborador: "Andressa", tempo: "07:35", bruto: 25.00, liquido: 15.25, rendimentoReal: 61.0, meta: 60, aproveitamento: 101.7 },
+        "Triparia": { colaborador: "Crislaine", tempo: "09:15", bruto: 12.00, liquido: 10.20, rendimentoReal: 85.0, meta: 85, aproveitamento: 100.0 },
+        "Bucharia": { colaborador: "Andreia", tempo: "11:20", bruto: 30.00, liquido: 22.50, rendimentoReal: 75.0, meta: 80, aproveitamento: 93.8 },
+        "Vísceras Vermelhas": { colaborador: "Tatiane", tempo: "04:10", bruto: 20.00, liquido: 19.20, rendimentoReal: 96.0, meta: 95, aproveitamento: 101.1 },
+        "Pé, Orelha e Rabo": { colaborador: "Andressa", tempo: "08:10", bruto: 15.00, liquido: 13.20, rendimentoReal: 88.0, meta: 90, aproveitamento: 97.8 }
+    };
+
+    let meuGrafico;
+
+    function atualizarMetasEmTela() {
+        const setor = document.getElementById('select-setor').value;
+        document.getElementById('meta-display').value = metasOficiais[setor] + "%";
+    }
+
+    function inicializarDashboard() {
+        atualizarMetasEmTela();
+        const ctx = document.getElementById('chartRendimento').getContext('2d');
+        meuGrafico = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: Object.keys(bancoDados),
+                datasets: [
+                    {
+                        label: 'Rendimento Real (%)',
+                        data: Object.values(bancoDados).map(item => item.rendimentoReal),
+                        backgroundColor: '#2b6cb0',
+                        borderRadius: 4
+                    },
+                    {
+                        label: 'Meta Obrigatória (%)',
+                        data: Object.values(bancoDados).map(item => item.meta),
+                        backgroundColor: 'transparent',
+                        type: 'line',
+                        borderColor: '#e53e3e',
+                        borderWidth: 2,
+                        pointRadius: 4,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { y: { beginAtZero: true, max: 100 } }
+            }
+        });
+    }
+
+    function salvarDados() {
+        const setor = document.getElementById('select-setor').value;
+        const colaborador = document.getElementById('colaborador-input').value;
+        const tempo = document.getElementById('tempo-input').value;
+        const bruto = parseFloat(document.getElementById('peso-bruto').value);
+        const liquido = parseFloat(document.getElementById('peso-liquido').value);
+
+        if(!colaborador || !tempo || isNaN(bruto) || isNaN(liquido)) {
+            alert("Por favor, preencha todos os campos corretamente.");
+            return;
+        }
+
+        // Fórmulas Matemáticas Padrão Frigorífico
+        const rendimentoReal = ((liquido / bruto) * 100).toFixed(1);
+        const metaSetor = metasOficiais[setor];
+        const aproveitamentoFinal = ((rendimentoReal / metaSetor) * 100).toFixed(1);
+
+        bancoDados[setor] = {
+            colaborador: colaborador,
+            tempo: tempo,
+            bruto: bruto,
+            liquido: liquido,
+            rendimentoReal: parseFloat(rendimentoReal),
+            meta: metaSetor,
+            aproveitamento: parseFloat(aproveitamentoFinal)
+        };
+
+        // Atualizar Dashboard
+        meuGrafico.data.datasets[0].data = Object.values(bancoDados).map(item => item.rendimentoReal);
+        meuGrafico.update();
+
+        // Limpar inputs de pesagem para o próximo lançamento
+        document.getElementById('colaborador-input').value = "";
+        document.getElementById('tempo-input').value = "";
+        document.getElementById('peso-bruto').value = "";
+        document.getElementById('peso-liquido').value = "";
+
+        alert(`Dados registrados! Rendimento Real calculado: ${rendimentoReal}%`);
+    }
+
+    function gerarPDF() {
+        // Atualiza cabeçalhos e assinaturas do PDF com os dados em tela
+        const nomeSupervisor = document.getElementById('supervisor').value;
+        document.getElementById('pdf-data').innerText = document.getElementById('data-atual').value;
+        document.getElementById('pdf-super').innerText = nomeSupervisor;
+        document.getElementById('pdf-assinatura-supervisor').innerText = nomeSupervisor;
+
+        const tbody = document.getElementById('pdf-table-body');
+        tbody.innerHTML = "";
+
+        for (const [setor, info] of Object.entries(bancoDados)) {
+            const corStatus = info.aproveitamento >= 100 ? '#2f855a' : '#c53030';
+            const fundoLinha = info.aproveitamento < 100 ? '#fff5f5' : '#ffffff';
+
+            tbody.innerHTML += `
+                <tr style="border-bottom: 1px solid #cbd5e0; background-color: ${fundoLinha};">
+                    <td style="padding: 10px; border: 1px solid #cbd5e0;"><strong>${setor}</strong></td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0;">${info.colaborador}</td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0; text-align: center;">${info.tempo}</td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0; text-align: right;">${info.bruto.toFixed(2)} Kg</td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0; text-align: right;">${info.liquido.toFixed(2)} Kg</td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0; text-align: right; font-weight: bold; background-color: #ebf8ff;">${info.rendimentoReal.toFixed(1)}%</td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0; text-align: right; font-weight: bold; background-color: #fff5f5; color: #c53030;">${info.meta}%</td>
+                    <td style="padding: 10px; border: 1px solid #cbd5e0; text-align: center; font-weight: bold; color: ${corStatus}; font-size:12px;">${info.aproveitamento.toFixed(1)}%</td>
+                </tr>
+            `;
+        }
+
+        const element = document.getElementById('pdf-template');
+        element.style.display = 'block'; // Mostra para a captura
+
+        const opt = {
+            margin:       10,
+            filename:     'Laudo_Rendimento_Miudos_' + document.getElementById('data-atual').value + '.pdf',
+            image:        { type: 'jpeg', quality: 0.98 },
+            html2canvas:  { scale: 2.5, useCORS: true },
+            jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+
+        html2pdf().set(opt).from(element).save().then(() => {
+            element.style.display = 'none'; // Esconde após gerar
+        });
+    }
+
+    window.onload = inicializarDashboard;
+</script>
+</body>
+</html>
